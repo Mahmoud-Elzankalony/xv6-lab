@@ -715,7 +715,6 @@ skipelem(char *path, char *name)
     path++;
   return path;
 }
-
 // Look up and return the inode for a path name.
 // If parent != 0, return the inode for the parent and copy the final
 // path element into name, which must have room for DIRSIZ bytes.
