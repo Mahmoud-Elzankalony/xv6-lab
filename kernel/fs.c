@@ -393,22 +393,14 @@ ireclaim(int dev)
 }
 
 // Inode content
-//
-// The content (data) associated with each inode is stored
-// in blocks on the disk. The first NDIRECT block numbers
-// are listed in ip->addrs[].  The next NINDIRECT blocks are
-// listed in block ip->addrs[NDIRECT].
+// The inode has direct, singly-indirect, and doubly-indirect addresses.
 
-// Return the disk block address of the nth block in inode ip.
-// If there is no such block, bmap allocates one.
-// returns 0 if out of disk space.
 static uint
 bmap(struct inode *ip, uint bn)
 {
   uint addr, *a;
   struct buf *bp, *bp2;
 
-  // Direct blocks
   if(bn < NDIRECT){
     if((addr = ip->addrs[bn]) == 0){
       addr = balloc(ip->dev);
@@ -418,10 +410,8 @@ bmap(struct inode *ip, uint bn)
     }
     return addr;
   }
-
   bn -= NDIRECT;
 
-  // Singly-indirect blocks
   if(bn < NINDIRECT){
     if((addr = ip->addrs[NDIRECT]) == 0){
       addr = balloc(ip->dev);
@@ -429,10 +419,8 @@ bmap(struct inode *ip, uint bn)
         return 0;
       ip->addrs[NDIRECT] = addr;
     }
-
     bp = bread(ip->dev, addr);
     a = (uint*)bp->data;
-
     if((addr = a[bn]) == 0){
       addr = balloc(ip->dev);
       if(addr){
@@ -440,14 +428,11 @@ bmap(struct inode *ip, uint bn)
         log_write(bp);
       }
     }
-
     brelse(bp);
     return addr;
   }
-
   bn -= NINDIRECT;
 
-  // Doubly-indirect blocks
   if(bn < NDINDIRECT){
     if((addr = ip->addrs[NDIRECT + 1]) == 0){
       addr = balloc(ip->dev);
@@ -458,9 +443,7 @@ bmap(struct inode *ip, uint bn)
 
     bp = bread(ip->dev, addr);
     a = (uint*)bp->data;
-
     uint index = bn / NINDIRECT;
-
     if((addr = a[index]) == 0){
       addr = balloc(ip->dev);
       if(addr){
@@ -468,17 +451,13 @@ bmap(struct inode *ip, uint bn)
         log_write(bp);
       }
     }
-
     brelse(bp);
-
     if(addr == 0)
       return 0;
 
     bp2 = bread(ip->dev, addr);
     a = (uint*)bp2->data;
-
     uint offset = bn % NINDIRECT;
-
     if((addr = a[offset]) == 0){
       addr = balloc(ip->dev);
       if(addr){
@@ -486,21 +465,21 @@ bmap(struct inode *ip, uint bn)
         log_write(bp2);
       }
     }
-
     brelse(bp2);
     return addr;
   }
 
   panic("bmap: out of range");
 }
+
 // Truncate inode (discard contents).
 // Caller must hold ip->lock.
 void
 itrunc(struct inode *ip)
 {
   int i, j;
-  struct buf *bp;
-  uint *a;
+  struct buf *bp, *bp2;
+  uint *a, *a2;
 
   for(i = 0; i < NDIRECT; i++){
     if(ip->addrs[i]){
@@ -519,6 +498,26 @@ itrunc(struct inode *ip)
     brelse(bp);
     bfree(ip->dev, ip->addrs[NDIRECT]);
     ip->addrs[NDIRECT] = 0;
+  }
+
+  if(ip->addrs[NDIRECT + 1]){
+    bp = bread(ip->dev, ip->addrs[NDIRECT + 1]);
+    a = (uint*)bp->data;
+    for(i = 0; i < NINDIRECT; i++){
+      if(a[i]){
+        bp2 = bread(ip->dev, a[i]);
+        a2 = (uint*)bp2->data;
+        for(j = 0; j < NINDIRECT; j++){
+          if(a2[j])
+            bfree(ip->dev, a2[j]);
+        }
+        brelse(bp2);
+        bfree(ip->dev, a[i]);
+      }
+    }
+    brelse(bp);
+    bfree(ip->dev, ip->addrs[NDIRECT + 1]);
+    ip->addrs[NDIRECT + 1] = 0;
   }
 
   ip->size = 0;
