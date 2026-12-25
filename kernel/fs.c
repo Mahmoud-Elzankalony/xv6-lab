@@ -493,7 +493,6 @@ bmap(struct inode *ip, uint bn)
 
   panic("bmap: out of range");
 }
-
 // Truncate inode (discard contents).
 // Caller must hold ip->lock.
 void
